@@ -20,6 +20,8 @@ export interface LightroomInfo {
   assetId?: string;
   albumId?: string;
   error?: string;
+  /** Failed only because the Adobe sign-in is gone, not because of this photo. */
+  reason?: 'reconnect';
   attempts?: number;
 }
 
@@ -100,11 +102,15 @@ export interface LightroomConnection {
   accountId?: string;
   storage?: { used: number; limit: number };
   connectedAt: string;
+  /** Set when Adobe refused this sign-in; cleared by the next successful refresh or by reconnecting. */
+  authError?: { message: string; at: string };
 }
 
 /** What the app sees. */
 export interface LightroomStatusView {
   connected: boolean;
+  /** Connected once, but Adobe now refuses the sign-in: nothing uploads until the user signs in again. */
+  needsReconnect: boolean;
   email?: string;
   catalogId?: string;
   albumId?: string;

@@ -32,6 +32,9 @@ export class AdobeError extends Error {
   }
 }
 
+/** The token endpoint refused the refresh token (expired, revoked): the user has to sign in again. */
+export class SignInRejected extends AdobeError {}
+
 /** Lightroom responses are prefixed with an anti-JSON-hijacking guard. */
 export function parseLightroomJson<T>(text: string): T {
   const trimmed = text.replace(/^while\s*\(1\)\s*\{\s*\}\s*/, '');
@@ -49,7 +52,10 @@ export async function refreshTokens(fetchFn: FetchFn, clientId: string, refreshT
     body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: refreshToken }),
   });
   const text = await res.text();
-  if (!res.ok) throw new AdobeError(res.status, text, `IMS refresh failed (${res.status})`);
+  if (!res.ok) {
+    const message = `IMS refresh failed (${res.status}): ${text.slice(0, 200)}`;
+    throw [400, 401, 403].includes(res.status) ? new SignInRejected(res.status, text, message) : new AdobeError(res.status, text, message);
+  }
   const json = JSON.parse(text) as { access_token: string; refresh_token?: string; expires_in: number };
   return {
     accessToken: json.access_token,

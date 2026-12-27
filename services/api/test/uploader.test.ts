@@ -91,6 +91,28 @@ describe('uploader', () => {
     expect(store.rows.get('a')!.status).toBe('pick'); // still a pick: Retry upload is possible
   });
 
+  it('an expired sign-in logs why, flags the connection and holds the pick instead of blaming it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const connections = createMemoryConnectionStore(connection({ expiresAt: undefined }));
+    const { fn } = fakeFetch({ 'POST /ims/token/v3': () => new Response('{"error":"invalid_grant"}', { status: 400 }) });
+    const { store, handle } = make({ connections, fetchFn: fn });
+    expect((await handle(sqs('a'))).batchItemFailures).toEqual([]);
+    expect(store.rows.get('a')).toMatchObject({ status: 'pick', lightroom: { status: 'failed', reason: 'reconnect' } });
+    expect((await connections.load())!.authError).toBeDefined();
+    expect(log.mock.calls.flat().join()).toContain('invalid_grant');
+    log.mockRestore();
+  });
+
+  it('a 403 from Lightroom itself asks for a reconnect; a 400 does not', async () => {
+    for (const [status, reason] of [[403, 'reconnect'], [400, undefined]] as const) {
+      const { fn } = fakeFetch({ 'GET /v2/catalogs/cat1/albums?subtype=project': () => new Response('no', { status }) });
+      const { store, connections, handle } = make({ fetchFn: fn });
+      await handle(sqs('a'));
+      expect(store.rows.get('a')!.lightroom!.reason).toBe(reason);
+      expect(!!(await connections.load())!.authError).toBe(!!reason);
+    }
+  });
+
   it('records duplicates without uploading', async () => {
     const { fn, calls } = fakeFetch({
       'GET /v2/catalogs/cat1/albums?subtype=project': () => lrJson({ resources: [{ id: 'alb1', payload: { name: 'Picket' } }] }),

@@ -283,3 +283,24 @@ synced right after a shoot counts only the frames taken 10 or more minutes earli
 clock matters: if it is far off, live transfer may look like a batch. Nothing third-party sits in
 the path, and nothing runs while the camera is idle. The APNs key is one manual step: Apple's API
 cannot create it. Without it everything still deploys and bursts are tracked silently.
+
+## ADR-011: The Lightroom sign-in is renewed daily, and losing it is one message, not N failures
+
+**Context.** On 2026-12-27 a send of 125 picks failed in full, each within about 70 ms and marked
+permanent, before any RAW was read. The likely cause is a refresh token that expired: it was only
+used (and rotated) when a pick was sent. The reason was not logged, Settings still said
+"Connected", and the Picks tab showed "Failed" on every photo.
+
+**Decision.**
+- A `Keepalive` Lambda on a daily EventBridge schedule exchanges the refresh token whether or not
+  anything was sent. It logs `rotated`: if Adobe ever stops handing out new refresh tokens,
+  renewal no longer extends the sign-in.
+- When Adobe refuses the sign-in (400/401/403 from the token endpoint, 401/403 from Lightroom) the
+  connection is flagged (`authError`) and `GET /lightroom` returns `needsReconnect`. A successful
+  refresh or a reconnect clears it. A refusal is ignored if another upload has stored newer tokens.
+- Picks stopped by it carry `lightroom.reason = "reconnect"`. The app shows them as waiting, with
+  one reconnect prompt in place of Send. Failures about a photo itself still show on the photo.
+- The uploader logs the error of every failed upload.
+
+**Consequences.** After reconnecting, the user taps Send again; nothing is resent on its own
+(ADR-008). `lightroomStatus` stays `failed` for held picks, so counts and "Send all" are unchanged.

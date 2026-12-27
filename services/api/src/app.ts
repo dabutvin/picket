@@ -1,6 +1,6 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { AdobeError, IMS_AUTHORIZE_URL, IMS_TOKEN_URL, LightroomClient, refreshTokens, type FetchFn } from './adobe.js';
-import { ensureAccessToken, type ConnectionStore } from './connection.js';
+import { ensureAccessToken, flagAuthFailure, isAuthFailure, type ConnectionStore } from './connection.js';
 import { BadCursor, type Store } from './store.js';
 import { BadPassword, type createReceiverService } from './receiver.js';
 import { redeemPairingCode, type PairingStore } from './pairing.js';
@@ -213,6 +213,7 @@ export function createApp({ store, connections, lightroom, receiver, pairing, no
 
   const view = (conn: LightroomConnection | null): LightroomStatusView => ({
     connected: conn !== null,
+    needsReconnect: !!conn?.authError,
     email: conn?.email,
     catalogId: conn?.catalogId,
     albumId: conn?.albumId,
@@ -302,6 +303,7 @@ export function createApp({ store, connections, lightroom, receiver, pairing, no
       await connections.save(next);
       return json(200, view(next));
     } catch (err) {
+      if (isAuthFailure(err)) await flagAuthFailure(connections, conn, (err as Error).message);
       if (err instanceof AdobeError) return error(502, `Adobe error: ${err.message}`);
       throw err;
     }

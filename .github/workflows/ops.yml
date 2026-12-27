@@ -269,6 +269,10 @@ jobs:
             done
             section "uploader events: $LG (last 6h, newest 80)"
             aws logs filter-log-events --log-group-name "$LG" --start-time "$since" --query 'events[-80:].[timestamp,message]' --output text | cut -c1-800
+            for g in $(aws logs describe-log-groups --log-group-name-prefix Picket-LightroomKeepaliveLogs --query 'logGroups[].logGroupName' --output text); do
+              section "daily sign-in renewal: $g (last 3 days, newest 20)"
+              aws logs filter-log-events --log-group-name "$g" --start-time "$(( since - 66*3600*1000 ))" --filter-pattern outcome --query 'events[-20:].[timestamp,message]' --output text | cut -c1-600
+            done
             section "dead-letter queue peek (up to 5 messages, left in place)"
             aws sqs receive-message --queue-url "$DLQ" --max-number-of-messages 5 --visibility-timeout 5 --query 'Messages[].Body' --output text
           } 2>&1 | tee report.txt

@@ -71,7 +71,7 @@ couple of minutes. Running it when nothing changed is harmless.
 | `pairing-code` | a fresh one-time code for the app's Settings screen |
 | `receiver-logs` | health report from the instance over Session Manager: cloud-init result, pure-ftpd state and log, certificate in use, Picket log lines. First stop when the camera can't connect. |
 | `sync-history` | read-only: when photos arrived from the camera, the gaps between them, how many bursts each quiet time would make (overall, per day, the latest 40), the shooting rhythm from capture times, and the EXIF time tags of the newest RAW. |
-| `lightroom-debug` | the pick → Lightroom pipeline in one log: queue depths, every photo by Lightroom status, router and uploader CloudWatch events, a peek at the dead-letter queue. First stop when a pick sticks on Queued or Failed. |
+| `lightroom-debug` | the pick → Lightroom pipeline in one log: queue depths, every photo by Lightroom status, router and uploader CloudWatch events, the daily sign-in renewal, a peek at the dead-letter queue. First stop when a pick sticks on Queued or Failed. |
 | `migrate-photo-ids` | one-off: moves rows from the legacy photo id (hash of the S3 key, which carried the upload date) to the current one (file name + capture time). Dry run unless the confirm box says `migrate`. Needed once after #23; harmless to re-run. |
 | `dns` | re-sync the `ftp` and `api` records on Netlify and list the zone |
 | `receiver-start` / `receiver-stop` | start or stop the FTPS instance. Stopped, it costs nothing but the Elastic IP (~$3.65/mo) and the camera settings stay valid. Stop it between trips. |
@@ -204,7 +204,8 @@ regenerates the profile by itself. The notifier logs to the `NotifierLogGroup` o
   the receiver: it logs to the system journal under `picket-upload`
   (Session Manager in the AWS console).
 - **Picks stuck on "Queued"/"Failed"**: `ops → lightroom-debug` (or
-  `uploader-errors`). A 403 means reconnect Lightroom in Settings. A 413 means
+  `uploader-errors`). `IMS refresh failed (400)`, a 401 or a 403 means
+  reconnect Lightroom (Picks shows a prompt; also in Settings), then send again. A 413 means
   Lightroom storage is full. A 415 means Adobe rejected the content type: RAW
   masters are sent as `application/octet-stream` (the only type Lightroom
   accepts for proprietary raws); `LIGHTROOM_RAW_CONTENT_TYPE` as a repository

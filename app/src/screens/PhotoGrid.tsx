@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { Api } from '../lib/api';
 import type { Photo, PhotoStatus } from '../lib/types';
 import { colors } from '../lib/theme';
-import { captureTime, exifLine, megabytes } from '../lib/format';
+import { captureTime, exifLine, heldBySignIn, megabytes } from '../lib/format';
 import { chunk, groupByDay } from '../lib/days';
 import { EXPORT_NOTE, saveToPhotos, sharePreview } from '../lib/export';
 import { withRecent } from '../lib/recent';
@@ -384,7 +384,7 @@ export function PhotoGrid({ api, status, title, emptyText, renderActions, render
             </View>
             <LightroomBadge info={shown.lightroom} />
           </View>
-          {shown.lightroom?.error && <Text style={styles.error}>{shown.lightroom.error}</Text>}
+          {shown.lightroom?.error && !heldBySignIn(shown) && <Text style={styles.error}>{shown.lightroom.error}</Text>}
           <View style={styles.exportRow}>
             <Button
               title={exporting === 'save' ? 'Saving…' : exporting === 'saved' ? 'Saved to Photos ✓' : 'Save to Photos'}
