@@ -8,6 +8,8 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
 import { Construct } from 'constructs';
 
 export interface LightroomSettings {
@@ -43,6 +45,7 @@ export class Lightroom extends Construct {
   readonly deadLetter: sqs.Queue;
   readonly uploader: NodejsFunction;
   readonly router: NodejsFunction;
+  readonly keepalive: NodejsFunction;
 
   constructor(scope: Construct, id: string, props: LightroomProps) {
     super(scope, id);
@@ -120,6 +123,25 @@ export class Lightroom extends Construct {
     this.uploader.addEventSource(
       new SqsEventSource(this.queue, { batchSize: 1, reportBatchItemFailures: true, maxConcurrency: 2 }),
     );
+
+    // Renews the Adobe sign-in every day, so weeks without a send don't let it expire (ADR-011).
+    this.keepalive = new NodejsFunction(this, 'Keepalive', {
+      ...common,
+      entry: path.join(API_DIR, 'src', 'keepalive.ts'),
+      handler: 'handler',
+      memorySize: 256,
+      timeout: cdk.Duration.seconds(30),
+      environment: { LIGHTROOM_SECRET_ARN: this.connection.secretArn, LIGHTROOM_CLIENT_ID: props.settings.clientId },
+      logGroup: logGroup('Keepalive'),
+      description: 'Picket: daily renewal of the Lightroom sign-in',
+    });
+    this.connection.grantRead(this.keepalive);
+    this.connection.grantWrite(this.keepalive);
+    new scheduler.Schedule(this, 'KeepaliveTick', {
+      schedule: scheduler.ScheduleExpression.rate(cdk.Duration.days(1)),
+      target: new schedulerTargets.LambdaInvoke(this.keepalive, {}),
+      description: 'Picket: renew the Lightroom sign-in daily',
+    });
 
     new cdk.CfnOutput(this, 'UploadDlqUrl', { value: this.deadLetter.queueUrl, description: 'Picks that failed 6 times' });
   }

@@ -103,7 +103,7 @@ through `PhotoGrid`; anything that moves a photo should go through `noteDecision
 `notePhoto` in `src/lib/recent.ts`, which update the store too. Signed URLs are never saved:
 thumbnails use `imageKey()` as their expo-image `cacheKey`, and an image that fails to load
 calls `needUrls()`, which re-signs it through `/photos/urls`. The screenshot script checks that
-path with `?expired-urls` (sample mode hands Skipped dead thumbnail URLs). Persistence is native
+path with `?expired-urls` (sample mode hands Skipped dead thumbnail URLs); `?signed-out` starts with an expired Adobe sign-in. Persistence is native
 only; the web build and sample-photos mode keep the cache in memory.
 
 Conventions for the UI itself: dark theme only, the semantic colors in

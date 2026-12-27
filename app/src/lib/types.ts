@@ -11,6 +11,8 @@ export interface LightroomInfo {
   assetId?: string;
   albumId?: string;
   error?: string;
+  /** Failed only because the Adobe sign-in is gone, not because of this photo. */
+  reason?: 'reconnect';
   attempts?: number;
 }
 
@@ -67,6 +69,8 @@ export interface Stats {
 
 export interface LightroomStatusView {
   connected: boolean;
+  /** Adobe refuses the stored sign-in. Absent from an API deployed before it existed. */
+  needsReconnect?: boolean;
   email?: string;
   catalogId?: string;
   albumId?: string;

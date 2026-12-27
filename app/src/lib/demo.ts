@@ -86,12 +86,23 @@ export const DEMO_EMAIL = 'sample@example.com';
 /** Web preview only: `?expired-urls` starts Skipped with dead thumbnail URLs, to exercise the refresh path. */
 const EXPIRED_URLS = typeof globalThis.location?.search === 'string' && globalThis.location.search.includes('expired-urls');
 
+/** Web preview only: `?signed-out` starts with an Adobe sign-in that has expired and picks it held back. */
+const SIGNED_OUT = typeof globalThis.location?.search === 'string' && globalThis.location.search.includes('signed-out');
+
 export function createDemoApi(): Api {
+  let needsReconnect = SIGNED_OUT;
   let reminders = true;
   const photos = new Map(seedPhotos().map((p) => [p.photoId, p]));
   const realUrls = new Map([...photos.values()].map((p) => [p.photoId, { thumbUrl: p.thumbUrl, previewUrl: p.previewUrl }]));
   if (EXPIRED_URLS) {
     for (const p of photos.values()) if (p.status === 'reject') photos.set(p.photoId, { ...p, thumbUrl: `https://picket.invalid/${p.thumbKey}` });
+  }
+  if (SIGNED_OUT) {
+    for (const p of photos.values()) {
+      if (p.status !== 'pick') continue;
+      const held: LightroomInfo = { status: 'failed', reason: 'reconnect', error: 'IMS refresh failed (400)', updatedAt: '2026-10-30T18:40:00Z', attempts: 1 };
+      photos.set(p.photoId, { ...p, lightroomStatus: 'failed', lightroom: held });
+    }
   }
   let connected = true;
   let receiver: ReceiverSettings = {
@@ -137,6 +148,7 @@ export function createDemoApi(): Api {
 
   const lightroomView = (): LightroomStatusView => ({
     connected,
+    needsReconnect: connected && needsReconnect,
     email: connected ? DEMO_EMAIL : undefined,
     catalogId: connected ? 'cat-demo' : undefined,
     albumId: connected ? 'alb1' : undefined,
@@ -217,6 +229,7 @@ export function createDemoApi(): Api {
     },
     async connectLightroom() {
       connected = true;
+      needsReconnect = false;
       return lightroomView();
     },
     async refreshLightroom() {

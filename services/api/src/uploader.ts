@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import type { SQSEvent } from 'aws-lambda';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { AdobeError, LightroomClient, contentTypeFor, newLightroomId, type FetchFn } from './adobe.js';
-import { createSecretsConnectionStore, ensureAccessToken, type ConnectionStore } from './connection.js';
+import { createSecretsConnectionStore, ensureAccessToken, flagAuthFailure, isAuthFailure, type ConnectionStore } from './connection.js';
 import { env, lightroomConfigFromEnv } from './config.js';
 import { createStore, type Store } from './store.js';
 import type { LightroomConnection, LightroomInfo, PhotoItem } from './types.js';
@@ -70,13 +70,14 @@ export function createUploader(deps: UploaderDeps) {
 
     let conn = await deps.connections.load();
     if (!conn?.catalogId) {
-      await mark(photo, { status: 'failed', error: 'Lightroom is not connected' });
+      await mark(photo, { status: 'failed', error: 'Lightroom is not connected', reason: 'reconnect' });
+      console.error(JSON.stringify({ photoId, failed: 'Lightroom is not connected' }));
       return 'failed-permanent';
     }
 
     // Fix the asset id up front so a retry after a half-finished upload reuses it.
     const assetId = photo.lightroom?.assetId ?? newLightroomId();
-    photo = await mark(photo, { status: 'uploading', assetId, error: undefined });
+    photo = await mark(photo, { status: 'uploading', assetId, error: undefined, reason: undefined });
     try {
       const { accessToken, conn: fresh } = await ensureAccessToken(deps.connections, conn, fetchFn, deps.clientId);
       conn = fresh;
@@ -111,7 +112,10 @@ export function createUploader(deps: UploaderDeps) {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const permanent = err instanceof AdobeError && err.permanent;
-      await mark(photo, { status: 'failed', error: message });
+      const auth = isAuthFailure(err);
+      console.error(JSON.stringify({ photoId, failed: message, auth, permanent }));
+      if (auth) await flagAuthFailure(deps.connections, conn, message);
+      await mark(photo, { status: 'failed', error: message, reason: auth ? 'reconnect' : undefined });
       if (permanent) return 'failed-permanent';
       throw new RetryableError(message);
     }

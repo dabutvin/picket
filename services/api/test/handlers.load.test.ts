@@ -48,6 +48,11 @@ describe('Lambda entry points load with only their own environment', () => {
     expect(typeof (await loadWith(API_ENV, '../src/handler.js')).handler).toBe('function');
   });
 
+  it('the Lightroom keepalive', async () => {
+    const env = { LIGHTROOM_SECRET_ARN: 'arn:lr', LIGHTROOM_CLIENT_ID: 'c' };
+    expect(typeof (await loadWith(env, '../src/keepalive.js')).handler).toBe('function');
+  });
+
   it('the notifier', async () => {
     expect(typeof (await loadWith(NOTIFIER_ENV, '../src/notifier.js')).handler).toBe('function');
   });

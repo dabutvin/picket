@@ -268,6 +268,18 @@ describe('Lightroom connection', () => {
     expect(body(r).albumId).toBe('alb1');
   });
 
+  it('GET /lightroom says when a reconnect is needed, and reconnecting clears it', async () => {
+    const connections = createMemoryConnectionStore(connection({ authError: { message: 'x', at: 'y' } }));
+    const { fn } = fakeFetch({
+      'GET /v2/account': () => lrJson({ id: 'acct1', email: 'dan@example.com', entitlement: { status: 'subscriber' } }),
+      'GET /v2/catalog': () => lrJson({ id: 'cat1' }),
+    });
+    const app = createApp(deps({ connections, fetchFn: fn }));
+    expect(body(await app(ev('GET /lightroom')))).toMatchObject({ connected: true, needsReconnect: true });
+    await app(ev('POST /lightroom', { body: '{"refreshToken":"rt2","accessToken":"at2"}' }));
+    expect(body(await app(ev('GET /lightroom')))).toMatchObject({ connected: true, needsReconnect: false });
+  });
+
   it('DELETE /lightroom clears; POST /lightroom/refresh updates storage', async () => {
     const connections = createMemoryConnectionStore(connection());
     const { fn } = fakeFetch({

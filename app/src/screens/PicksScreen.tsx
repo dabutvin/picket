@@ -3,7 +3,8 @@ import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import type { Api } from '../lib/api';
 import type { Photo } from '../lib/types';
 import { colors } from '../lib/theme';
-import { onItsWay } from '../lib/format';
+import { heldBySignIn, onItsWay } from '../lib/format';
+import { useLightroomConnection } from '../lib/lightroomConnection';
 import { noteDecision, notePhoto } from '../lib/recent';
 import { Button } from '../components/Button';
 import { PhotoGrid, type GridHelpers } from './PhotoGrid';
@@ -18,7 +19,7 @@ const sending = (items: Photo[]) => items.some(onItsWay);
 const queuedNow = (p: Photo): Photo => ({
   ...p,
   lightroomStatus: 'queued',
-  lightroom: { ...p.lightroom, status: 'queued', updatedAt: new Date().toISOString(), error: undefined },
+  lightroom: { ...p.lightroom, status: 'queued', updatedAt: new Date().toISOString(), error: undefined, reason: undefined },
 });
 
 /**
@@ -29,10 +30,15 @@ const queuedNow = (p: Photo): Photo => ({
 export function PicksScreen({ api }: { api: Api }) {
   const [busy, setBusy] = useState(false);
   const [sentCount, setSentCount] = useState(0);
+  /** Photos the sign-in held back; a change means the connection is worth asking about again. */
+  const [held, setHeld] = useState(0);
+  const { view: lightroom, connecting, connect } = useLightroomConnection(api, held);
+  const signedOut = !!lightroom && (!lightroom.connected || !!lightroom.needsReconnect);
   const sentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Photos that were on their way and are no longer on this tab have reached Lightroom.
   const onItemsChange = useCallback((prev: Photo[], next: Photo[]) => {
+    setHeld(next.filter(heldBySignIn).length);
     const ids = new Set(next.map((p) => p.photoId));
     const done = prev.filter((p) => onItsWay(p) && !ids.has(p.photoId)).length;
     if (!done) return;
@@ -100,6 +106,29 @@ export function PicksScreen({ api }: { api: Api }) {
     ]);
   };
 
+  /** Takes the place of Send while Adobe refuses the sign-in: one message instead of a failure on every photo. */
+  const reconnect = (waiting: number) => {
+    const again = !!lightroom?.connected;
+    const photos = waiting === 1 ? '1 pick is' : `${waiting} picks are`;
+    return (
+      <View style={styles.reconnect} testID="picks-reconnect-card">
+        <Text style={styles.reconnectTitle}>{again ? 'Lightroom needs you to sign in again' : 'Lightroom is not connected'}</Text>
+        <Text style={styles.reconnectText}>
+          {again ? 'Adobe no longer accepts the saved sign-in. ' : ''}
+          {waiting ? `${photos} safe here. ${again ? 'Reconnect' : 'Connect'}, then send.` : ''}
+        </Text>
+        <Button
+          title={connecting ? 'Waiting for Adobe…' : again ? 'Reconnect Lightroom' : 'Connect Lightroom'}
+          color={colors.accent}
+          variant="filled"
+          disabled={connecting}
+          onPress={() => void connect()}
+          testID="picks-reconnect"
+        />
+      </View>
+    );
+  };
+
   const progress = (items: Photo[]) => {
     const uploading = items.filter((p) => p.lightroom?.status === 'uploading').length;
     const queued = items.filter((p) => p.lightroom?.status === 'queued').length;
@@ -137,7 +166,7 @@ export function PicksScreen({ api }: { api: Api }) {
       onItemsChange={onItemsChange}
       daySummary={(items) => {
         const inFlight = items.filter(onItsWay).length;
-        const failed = items.filter((p) => p.lightroom?.status === 'failed').length;
+        const failed = items.filter((p) => p.lightroom?.status === 'failed' && !heldBySignIn(p)).length;
         return [inFlight ? `${inFlight} sending` : '', failed ? `${failed} failed` : ''].filter(Boolean).join(' · ');
       }}
       renderBar={({ items, selected, selecting, endSelecting, helpers }) => {
@@ -146,13 +175,13 @@ export function PicksScreen({ api }: { api: Api }) {
           return (
             <>
               {progress(items)}
-              <Button
+              {signedOut ? reconnect(items.filter((p) => !onItsWay(p)).length) : <Button
                 title={busy ? 'Sending…' : sendable.length ? `Send ${sendable.length} to Lightroom` : 'Select photos to send'}
                 color={colors.accent}
                 variant="filled"
                 disabled={busy || !sendable.length}
                 onPress={() => void sendPhotos(sendable, helpers).then(endSelecting)}
-              />
+              />}
               <Button
                 title={selected.length ? `Move ${selected.length} to Skipped` : 'Move to Skipped'}
                 color={colors.muted}
@@ -164,6 +193,7 @@ export function PicksScreen({ api }: { api: Api }) {
         }
         const waiting = items.filter((p) => !onItsWay(p)).length;
         if (!items.length && !sentCount) return null;
+        if (signedOut && waiting) return reconnect(waiting);
         return (
           <>
             {progress(items)}
@@ -185,10 +215,10 @@ export function PicksScreen({ api }: { api: Api }) {
       }}
       renderActions={(photo, helpers) => {
         const lr = photo.lightroom?.status;
-        const sendTitle = lr === 'failed' ? 'Retry upload' : lr === 'queued' ? 'Send again' : lr === 'uploading' ? 'Uploading…' : 'Send to Lightroom';
+        const sendTitle = heldBySignIn(photo) ? 'Send to Lightroom' : lr === 'failed' ? 'Retry upload' : lr === 'queued' ? 'Send again' : lr === 'uploading' ? 'Uploading…' : 'Send to Lightroom';
         return (
           <>
-            <Button
+            {signedOut && !onItsWay(photo) ? <Button title={connecting ? 'Waiting for Adobe…' : 'Connect Lightroom to send'} color={colors.accent} variant="filled" disabled={connecting} onPress={() => void connect()} testID="picks-reconnect-one" /> : <Button
               title={sendTitle}
               color={colors.accent}
               variant="filled"
@@ -207,7 +237,7 @@ export function PicksScreen({ api }: { api: Api }) {
                 );
               }}
               testID="picks-send-one"
-            />
+            />}
             <View style={styles.row}>
               <Button title="Move to Skipped" color={colors.muted} style={styles.grow} onPress={() => skipPhotos([photo], helpers, helpers.close)} testID="picks-move-to-skipped" />
               <Button title="Close" color={colors.muted} onPress={helpers.close} testID="detail-close" />
@@ -222,6 +252,9 @@ export function PicksScreen({ api }: { api: Api }) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   grow: { flex: 1 },
+  reconnect: { gap: 8, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.card },
+  reconnectTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  reconnectText: { color: colors.muted, fontSize: 13, lineHeight: 18 },
   hint: { color: colors.muted, fontSize: 12, textAlign: 'center' },
   progress: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 },
   progressText: { color: colors.text, fontSize: 13, fontWeight: '600' },

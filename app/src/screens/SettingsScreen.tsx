@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, MONO } from '../lib/theme';
 import { saveSettings, clearSettings, type Settings } from '../lib/settings';
 import { createApi, pair, type Api } from '../lib/api';
-import type { LightroomStatusView } from '../lib/types';
-import { loginToAdobe } from '../lib/adobeAuth';
+import { useLightroomConnection } from '../lib/lightroomConnection';
 import { clearAll as clearPhotoCache } from '../lib/photoStore';
 import { Button } from '../components/Button';
 import { CameraSection } from './CameraSection';
@@ -30,13 +29,7 @@ export function SettingsScreen({ initial, api, demo, onDemo, push, onEnablePush,
   const [apiUrl, setApiUrl] = useState(initial?.apiUrl ?? '');
   const [code, setCode] = useState('');
   const [testing, setTesting] = useState(false);
-  const [lr, setLr] = useState<LightroomStatusView | null>(null);
-  const [lrBusy, setLrBusy] = useState(false);
-
-  useEffect(() => {
-    if (!api) return;
-    api.lightroom().then(setLr, () => setLr(null));
-  }, [api]);
+  const { view: lr, setView: setLr, connecting: lrBusy, connect } = useLightroomConnection(api);
 
   const save = async () => {
     const url = apiUrl.trim().replace(/\/+$/, '');
@@ -61,24 +54,6 @@ export function SettingsScreen({ initial, api, demo, onDemo, push, onEnablePush,
       Alert.alert('Could not pair', e instanceof Error ? e.message : String(e));
     } finally {
       setTesting(false);
-    }
-  };
-
-  const connect = async () => {
-    if (!api || !lr) return;
-    setLrBusy(true);
-    try {
-      const r = await loginToAdobe(lr.oauth);
-      if (r.type === 'cancel') return;
-      if (r.type === 'error') {
-        Alert.alert('Adobe login failed', r.message);
-        return;
-      }
-      setLr(await api.connectLightroom(r.tokens));
-    } catch (e) {
-      Alert.alert('Could not connect Lightroom', e instanceof Error ? e.message : String(e));
-    } finally {
-      setLrBusy(false);
     }
   };
 
@@ -125,9 +100,20 @@ export function SettingsScreen({ initial, api, demo, onDemo, push, onEnablePush,
                   {gb(lr.storage.used)} of {gb(lr.storage.limit)} used
                 </Text>
               )}
+              {lr.needsReconnect && (
+                <>
+                  <Text style={[styles.help, { color: colors.danger }]}>Adobe no longer accepts this sign-in. Sign in again to keep sending picks.</Text>
+                  <Button title={lrBusy ? 'Waiting for Adobe…' : 'Reconnect Lightroom'} variant="filled" onPress={() => void connect()} disabled={lrBusy} testID="settings-reconnect" />
+                </>
+              )}
               <Text style={styles.help}>Picks land in the “{lr.albumName}” album.</Text>
               <View style={styles.row}>
-                <Button title="Refresh" color={colors.muted} onPress={() => void api.refreshLightroom().then(setLr)} />
+                <Button title="Refresh" color={colors.muted} onPress={() =>
+                    void api.refreshLightroom().then(setLr, (e: unknown) => {
+                      Alert.alert('Could not refresh', e instanceof Error ? e.message : String(e));
+                      api.lightroom().then(setLr, () => undefined); // it may need a reconnect now
+                    })
+                  } />
                 <Button title="Disconnect" color={colors.danger} onPress={disconnect} />
               </View>
             </View>

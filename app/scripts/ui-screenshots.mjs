@@ -215,6 +215,27 @@ if (thumbs.length < 12 || thumbs.some((t) => !t.ok || t.src.includes('picket.inv
 }
 await shot('08b-skipped-urls-refreshed', 'Library → Skipped: thumbnails whose signed URLs had expired, re-signed on demand and loaded');
 
+// An expired Adobe sign-in: one reconnect prompt in place of Send, no "Failed" on every photo.
+await page.goto(`${base}?signed-out`, { waitUntil: 'domcontentloaded' });
+await byId('tab-picks').waitFor({ timeout: 30_000 });
+await byId('tab-picks').click();
+await byId('picks-reconnect').waitFor({ timeout: 10_000 });
+await settle(1200);
+if (await page.getByText('Failed', { exact: true }).count()) throw new Error('picks held back by the sign-in still say Failed');
+if (await byId('picks-send-all').count()) throw new Error('Send all is offered while Lightroom is signed out');
+await shot('11-picks-reconnect', 'Picks: the Adobe sign-in expired, one prompt to reconnect');
+await byId('thumb-demo-13').click();
+await settle(1000);
+await shot('11b-picks-reconnect-detail', 'Picks: a photo opened while signed out');
+await byId('detail-close').click();
+await byId('tab-settings').click();
+await byId('settings-reconnect').scrollIntoViewIfNeeded();
+await shot('11c-settings-reconnect', 'Settings: the same state in the Lightroom card');
+await byId('tab-picks').click();
+await byId('picks-reconnect').click();
+await byId('picks-send-all').waitFor({ timeout: 5000 });
+await shot('11d-picks-reconnected', 'Picks: reconnected, Send all is back');
+
 // An API without the change feed (deployed before it, or rolled back): tabs must still fill by
 // full loads. Sample mode answers /photos/changes with a 404 under ?no-feed.
 await page.goto(`${base}?no-feed`, { waitUntil: 'domcontentloaded' });

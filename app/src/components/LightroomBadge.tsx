@@ -20,7 +20,8 @@ const COLOR: Record<LightroomInfo['status'], string> = {
 
 /** Upload state of a pick. `compact` is the small pill on a grid thumbnail. */
 export function LightroomBadge({ info, compact = false }: { info?: LightroomInfo; compact?: boolean }) {
-  if (!info) return null;
+  // One reconnect prompt on Picks says this for every photo at once.
+  if (!info || (info.status === 'failed' && info.reason === 'reconnect')) return null;
   const color = COLOR[info.status];
   const busy = info.status === 'uploading';
   if (compact) {

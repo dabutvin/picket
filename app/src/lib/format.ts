@@ -14,4 +14,7 @@ export function captureTime(iso: string | undefined): string {
 export const megabytes = (bytes: number | undefined): string => (bytes ? `${(bytes / 1e6).toFixed(1)} MB` : '');
 
 /** Lightroom already has it or is about to. */
+/** Not sent because the Adobe sign-in is gone: nothing is wrong with the photo, it is still waiting. */
+export const heldBySignIn = (p: Photo): boolean => p.lightroom?.status === 'failed' && p.lightroom.reason === 'reconnect';
+
 export const onItsWay = (p: Photo): boolean => p.lightroom?.status === 'queued' || p.lightroom?.status === 'uploading';
