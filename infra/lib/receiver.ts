@@ -113,7 +113,8 @@ export class Receiver extends Construct {
       blockDevices: [
         {
           deviceName: '/dev/sda1',
-          volume: ec2.BlockDeviceVolume.ebs(8, { volumeType: ec2.EbsDeviceVolumeType.GP3, encrypted: true }),
+          // Room for a long movie: a file sits here whole until its upload to S3 finishes.
+          volume: ec2.BlockDeviceVolume.ebs(100, { volumeType: ec2.EbsDeviceVolumeType.GP3, encrypted: true }),
         },
       ],
       requireImdsv2: true,

@@ -15,7 +15,7 @@ PASV_MIN="__PASV_MIN__"
 PASV_MAX="__PASV_MAX__"
 
 apt-get update
-apt-get install -y pure-ftpd unzip curl openssl
+apt-get install -y pure-ftpd unzip curl openssl psmisc
 [ -z "${HOST_NAME}" ] || apt-get install -y certbot
 
 # --- AWS CLI v2 (arm64) --------------------------------------------------------
