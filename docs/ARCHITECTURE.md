@@ -230,7 +230,7 @@ app/             Expo app (review carousel, picks + send, sent, skipped, camera 
 |----------------------------------------|--------|
 | t4g.nano receiver, on 24/7             | ~$3    |
 | public IPv4 (Elastic IP)               | ~$3.65 |
-| 8 GB gp3 root volume                   | ~$0.65 |
+| 100 GB gp3 root volume                 | ~$8    |
 | S3 standard, 50 GB of RAW              | ~$1.15 |
 | Lambda, DynamoDB, SQS, API Gateway at hobby volume | <$1 |
 | Secrets Manager, 3 secrets                | ~$1.20 |

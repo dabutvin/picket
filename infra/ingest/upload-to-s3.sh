@@ -18,7 +18,14 @@ name="$(basename -- "$file")"
 if [ -n "${PICKET_SWEEP:-}" ]; then
   age=$(( $(date +%s) - $(stat -c %Y -- "$file") ))
   [ "$age" -ge 60 ] || exit 0
+  # A stalled transfer (long movie, bad Wi-Fi) can be idle for longer than that, and a big
+  # upload to S3 outlives the sweep interval. Either way some process has the file open.
+  ! fuser -s "$file" 2>/dev/null || exit 0
 fi
+
+# One upload per file at a time, whether the hook or the sweep got here first.
+exec 9<"$file"
+flock -n 9 || exit 0
 
 # Upload date is good enough for the key; the Lambda reads the real capture time from EXIF.
 day="$(date -u +%Y/%m/%d)"
