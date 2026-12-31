@@ -180,17 +180,18 @@ jobs:
           BUCKET: ${{ steps.outs.outputs.Bucket }}
         run: |
           set -euo pipefail
-          echo "== in S3 now"; aws s3api list-objects-v2 --bucket "$BUCKET" --prefix raw/2026/12/31/C0003 --query 'Contents[].[Key,Size,LastModified]' --output text
+          echo "== in S3 now"; aws s3api list-multipart-uploads --bucket "$BUCKET" --prefix raw/2026/12/31/C0003 --query 'Uploads[].[Key,Initiated]' --output text; aws s3api list-objects-v2 --bucket "$BUCKET" --prefix raw/2026/12/31/C0003 --query 'Contents[].[Key,Size,LastModified]' --output text
           b64=$(base64 -w0 infra/ingest/rescue-video.sh)
           cat > remote.sh <<REMOTE
           if ! systemctl is-active --quiet picket-rescue; then
             echo $b64 | base64 -d > /usr/local/bin/picket-rescue-video.sh; chmod 755 /usr/local/bin/picket-rescue-video.sh
             systemctl reset-failed picket-rescue 2>/dev/null
-            journalctl -t picket-rescue --no-pager | grep -q RESCUED || systemd-run --unit=picket-rescue /usr/local/bin/picket-rescue-video.sh C0003.MP4 17113526544 raw/2026/12/31/C0003-full.MP4
+            journalctl -t picket-rescue --no-pager | grep -q RESCUED || systemd-run --unit=picket-rescue -p OOMPolicy=continue /usr/local/bin/picket-rescue-video.sh /srv/picket-rescue/C0003.MP4 17113526544 raw/2026/12/31/C0003-full.MP4
             sleep 3
           fi
           echo "== rescue"; systemctl is-active picket-rescue; journalctl -t picket-rescue --no-pager -n 20
           echo "== open copies"; for l in /proc/[0-9]*/fd/*; do t=\$(readlink \$l 2>/dev/null); case "\$t" in *C0003*) echo "\$l \$t \$(stat -Lc %s \$l)";; esac; done
+          echo "== why it stopped"; journalctl -u picket-rescue --since "-60min" --no-pager | grep -v "holding" | tail -12; journalctl -k --since "-60min" --no-pager | grep -iE "out of memory|oom-kill" | tail -4; free -m
           echo "== disk"; df -h /; ls -l /srv/ftp/camera /srv/picket-rescue 2>&1
           echo "== ftp"; journalctl -t pure-ftpd --since "-90min" --no-pager | grep -iE "C0003|camera@.*(logout|timeout|error)" | tail -10; date -u
           REMOTE
