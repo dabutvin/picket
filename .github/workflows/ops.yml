@@ -9,7 +9,7 @@ on:
         description: Action
         type: choice
         default: status
-        options: [status, pairing-code, dns, receiver-start, receiver-stop, receiver-logs, sync-history, reload-ftp-password, redrive-dlq, uploader-errors, lightroom-debug, migrate-photo-ids, destroy]
+        options: [status, pairing-code, dns, receiver-start, receiver-stop, receiver-logs, rescue-video, sync-history, reload-ftp-password, redrive-dlq, uploader-errors, lightroom-debug, migrate-photo-ids, destroy]
       confirm:
         description: Type "destroy" to confirm the destroy action, or "migrate" to apply migrate-photo-ids (otherwise a dry run)
         required: false
@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        if: inputs.action == 'destroy' || inputs.action == 'dns' || inputs.action == 'pairing-code' || inputs.action == 'receiver-logs' || inputs.action == 'migrate-photo-ids' || inputs.action == 'sync-history'
+        if: inputs.action == 'destroy' || inputs.action == 'dns' || inputs.action == 'pairing-code' || inputs.action == 'receiver-logs' || inputs.action == 'rescue-video' || inputs.action == 'migrate-photo-ids' || inputs.action == 'sync-history'
       - uses: actions/setup-node@v4
         if: inputs.action == 'destroy'
         with: { node-version: 22 }
@@ -171,6 +171,37 @@ jobs:
           echo "--- stderr ---"; aws ssm get-command-invocation --command-id "$cmd" --instance-id "$IID" --query StandardErrorContent --output text
           { echo "## Receiver health report (\`$IID\`, SSM $st)"; echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           [ "$st" = "Success" ]
+
+      # One-off: C0003.MP4 was deleted from the FTP home while the camera was re-sending it.
+      - name: Rescue the video still being sent
+        if: inputs.action == 'rescue-video'
+        env:
+          IID: ${{ steps.outs.outputs.ReceiverInstanceId }}
+          BUCKET: ${{ steps.outs.outputs.Bucket }}
+        run: |
+          set -euo pipefail
+          echo "== in S3 now"; aws s3api list-objects-v2 --bucket "$BUCKET" --prefix raw/2026/12/31/C0003 --query 'Contents[].[Key,Size,LastModified]' --output text
+          b64=$(base64 -w0 infra/ingest/rescue-video.sh)
+          cat > remote.sh <<REMOTE
+          if ! systemctl is-active --quiet picket-rescue; then
+            echo $b64 | base64 -d > /usr/local/bin/picket-rescue-video.sh; chmod 755 /usr/local/bin/picket-rescue-video.sh
+            systemctl reset-failed picket-rescue 2>/dev/null
+            journalctl -t picket-rescue --no-pager | grep -q RESCUED || systemd-run --unit=picket-rescue /usr/local/bin/picket-rescue-video.sh C0003.MP4 17113526544 raw/2026/12/31/C0003-full.MP4
+            sleep 3
+          fi
+          echo "== rescue"; systemctl is-active picket-rescue; journalctl -t picket-rescue --no-pager -n 20
+          echo "== open copies"; for l in /proc/[0-9]*/fd/*; do t=\$(readlink \$l 2>/dev/null); case "\$t" in *C0003*) echo "\$l \$t \$(stat -Lc %s \$l)";; esac; done
+          echo "== disk"; df -h /; ls -l /srv/ftp/camera /srv/picket-rescue 2>&1
+          echo "== ftp"; journalctl -t pure-ftpd --since "-90min" --no-pager | grep -iE "C0003|camera@.*(logout|timeout|error)" | tail -10; date -u
+          REMOTE
+          jq -n --rawfile s remote.sh '{commands: [$s], executionTimeout: ["60"]}' > params.json
+          cmd=$(aws ssm send-command --instance-ids "$IID" --document-name AWS-RunShellScript --comment "picket: rescue video" --parameters file://params.json --query Command.CommandId --output text)
+          for i in $(seq 1 30); do
+            st=$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$IID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$st" in Pending|InProgress|Delayed) sleep 2;; *) break;; esac
+          done
+          echo "SSM status: $st"
+          aws ssm get-command-invocation --command-id "$cmd" --instance-id "$IID" --query '[StandardOutputContent,StandardErrorContent]' --output text
 
       # Read-only: when photos arrived, gaps between them, and how bursts would split at different
       # quiet times, and the shooting rhythm (context for new-photo notifications, ADR-010). Printed to the job log too,
