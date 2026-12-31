@@ -42,15 +42,20 @@ fi
 
 section "upload hook dry run as ftpcamera, with the uploadscript's PATH/HOME, stderr shown"
 source /etc/picket.env 2>/dev/null || true
-f="$(find /srv/ftp -type f ! -name '.*' | head -n1 || true)"
+# The hook deletes what it uploads, so only try it on a file that is idle and that no process has
+# open: running it on a photo or movie the camera is still sending would upload a truncated copy.
+f=""
+while IFS= read -r -d '' c; do
+  if command -v fuser >/dev/null && ! fuser -s "$c" 2>/dev/null; then f="$c"; break; fi
+done < <(find /srv/ftp -type f ! -name '.*' -mmin +1 -print0 2>/dev/null)
 if [ -n "$f" ]; then
   echo "trying the real hook on: $f"
   sudo -u ftpcamera env -i PATH="${hook_path:-/usr/bin:/bin}" HOME="${hook_home:-/}" \
     bash -x /usr/local/bin/picket-upload.sh "$f" 2>&1 | tail -n 25 || true
 else
-  # Nothing waiting: push a tiny text file through the real hook instead (the preview Lambda
+  # Nothing idle: push a tiny text file through the real hook instead (the preview Lambda
   # ignores keys that are not .arw). Proves PATH, credentials and the bucket policy together.
-  echo "no files waiting; running the real hook on a throwaway text file instead"
+  echo "no idle files waiting; running the real hook on a throwaway text file instead"
   tmp="$(mktemp /tmp/picket-diag-XXXXXX.txt)"; echo "picket receiver diagnostic $(date -u +%FT%TZ)" > "$tmp"; chown ftpcamera "$tmp"
   sudo -u ftpcamera env -i PATH="${hook_path:-/usr/bin:/bin}" HOME="${hook_home:-/}" \
     bash -x /usr/local/bin/picket-upload.sh "$tmp" 2>&1 | tail -n 25 || true
