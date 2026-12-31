@@ -9,7 +9,7 @@ on:
         description: Action
         type: choice
         default: status
-        options: [status, pairing-code, dns, receiver-start, receiver-stop, receiver-logs, rescue-video, sync-history, reload-ftp-password, redrive-dlq, uploader-errors, lightroom-debug, migrate-photo-ids, destroy]
+        options: [status, pairing-code, dns, receiver-start, receiver-stop, receiver-logs, rescue-video, video-link, sync-history, reload-ftp-password, redrive-dlq, uploader-errors, lightroom-debug, migrate-photo-ids, destroy]
       confirm:
         description: Type "destroy" to confirm the destroy action, or "migrate" to apply migrate-photo-ids (otherwise a dry run)
         required: false
@@ -203,6 +203,26 @@ jobs:
           done
           echo "SSM status: $st"
           aws ssm get-command-invocation --command-id "$cmd" --instance-id "$IID" --query '[StandardOutputContent,StandardErrorContent]' --output text
+
+      # One-off: a 24 h download link, encrypted because this repository's logs are public.
+      - name: Encrypted download link for the video
+        if: inputs.action == 'video-link'
+        env:
+          BUCKET: ${{ steps.outs.outputs.Bucket }}
+          CERT: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVEVENDQW5XZ0F3SUJBZ0lVR3NKK01TWFlrNnVNQUtFM0JpRkhDVlZMNVl3d0RRWUpLb1pJaHZjTkFRRUwKQlFBd0ZqRVVNQklHQTFVRUF3d0xjR2xqYTJWMExXeHBibXN3SGhjTk1qWXhNak14TVRFeU1ETTNXaGNOTWpjdwpNVEF5TVRFeU1ETTNXakFXTVJRd0VnWURWUVFEREF0d2FXTnJaWFF0YkdsdWF6Q0NBYUl3RFFZSktvWklodmNOCkFRRUJCUUFEZ2dHUEFEQ0NBWW9DZ2dHQkFOQVFNWk9NS1RPVG9EQjFFSWExSWFWSDJHQk1ZQ0RyeVI1eHhzNnkKQjZISlIwYmUzZUVlV2NnRlYvb3ZndUxIajNUQVQxYklZWGlBdE5vR1FCV0dXaktBb21CRyttblh1RElBcUhocApuRjF4Sm91MTIxM3RmMlNXczh4a2ZaZ3dNNWY4cTg0aXA5dHA0cnJaOC9zb2cxK2VNQ3hjMi96elhnOUJ1UTBUCng5alhvbThMTTE0US9hcGJxbEhzK21Ib3pBeWcvelZHN3AzYnBSbWN0eWdRd0FKTGFhRUVITlRpZzV5YmhPZTIKTkVRV2JoOFhSTVQzZjZGVUp3NzEyMEtKNXFCVjBDMjlValQwdk5GQ2twM0UvamhZYy9HV2owYmdWc25DQjgzQQp1RGJJN04wbHdOVlVIK21OY3ZLVGtDaHE1U0lEeHFKSTRSdHRONDVwQlZWK3M0ODhJV2pSUTFHQmtENWRrckJyCjMrYlhFeEhidXI4Y083TWpZMjVjRzFhcHlBRTBtcE04WGxIYnB6Ym92VmoxQ3orelltSUl3V1NPclI1TFlhVEQKalBxZ0lRalNrUHNsWUV3eFNhUGtMRUtFWGI1V3hMMkYzTTZGbE40WkNIalQ4cGxuajdGMEJNRXROVHd1UWFPRQpqazZpZzR0RW9VRWFORlAwaWhiR2FwUHBzUUlEQVFBQm8xTXdVVEFkQmdOVkhRNEVGZ1FVMW1TSUtyU0Nmd3IxCnZSdkoyNGNrZW9aRExBY3dId1lEVlIwakJCZ3dGb0FVMW1TSUtyU0Nmd3IxdlJ2SjI0Y2tlb1pETEFjd0R3WUQKVlIwVEFRSC9CQVV3QXdFQi96QU5CZ2txaGtpRzl3MEJBUXNGQUFPQ0FZRUF3T0ZndzVDZk0wdis4QVlrRGpiNQpwRDdJT0VuTlo0STVCNW92UGVDSkVvS0hlRUdXSXU0dENlakI1VHpyYm5MbE5ZcU1qRys2MERTWk5RTTdBUDFmClhpN0FOaTNEUTJlZFV6dzVYdEwxZEhUQlpuLzZxQU85YnczSGdZcnBRZWMwMTBicmxOL1pnOHJvdThGdkg0S3oKUU5XaGRPWnBaTVZNcE0xeDZid0hNdThGSDd5WEpwUmYxVGVuYjBybjNpdEU1QTl1RjNuaE8vRklxdXp3Smo2RgpXMjZsOXEyUDVGUC9HL1oyblBEMWhiYXdYaTNCRVVkR2VXU1VYSTFDQkdvSFYzU0c5WGM5c0d6WmFiQmpzWFYwCnROSlUvVzMya2hDbkh3aWtDQ1pnOTFPQUZyQVZlanlMaDVCS2I5cDJ2MXVXYU84NVVpY3VVc0tlbXJnNmFrcEoKODFWV1FkU3BNcVJTM0g0UGVMbXUvR0tJa01vb0pxNE85NzBSL2R2NlNWOFdRMy91UjlqNGN1SjlObEdtVWE2UApkb3JsRFVpZ0VFZmE3ZXBkYVFiT3BkQ1Y1bDVnalI4WFdPYVhIS0NGY095NUVvY3pTbGtGK0Q2Ly8rTDBTdkNxCkJkb05vYlVQbFRoNWlSN29Zd0NxcDlUYXBoS2hOOVR2V1N2alZSMUsvdjVmCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K
+        run: |
+          set -euo pipefail
+          pip install -q boto3
+          echo "$CERT" | base64 -d > link.crt
+          python3 - > url.txt <<'PY'
+          import boto3, os
+          from botocore.config import Config
+          r = os.environ["AWS_REGION"]
+          s3 = boto3.client("s3", region_name=r, endpoint_url=f"https://s3.{r}.amazonaws.com", config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
+          print(s3.generate_presigned_url("get_object", ExpiresIn=86400, Params={"Bucket": os.environ["BUCKET"], "Key": "raw/2026/12/31/C0003-full.MP4", "ResponseContentDisposition": 'attachment; filename="C0003.MP4"'}), end="")
+          PY
+          echo "LINK:$(openssl cms -encrypt -aes256 -binary -in url.txt -outform DER link.crt | base64 -w0)"
+          rm -f url.txt
 
       # Read-only: when photos arrived, gaps between them, and how bursts would split at different
       # quiet times, and the shooting rhythm (context for new-photo notifications, ADR-010). Printed to the job log too,
